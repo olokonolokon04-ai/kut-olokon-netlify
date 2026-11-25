@@ -507,9 +507,15 @@ async function route(req, user, pathname) {
     if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) return json({ error: 'Логин: от 3 до 40 символов (латиница, цифры, точка, _ или -).' }, 400);
     if (password.length < 12) return json({ error: 'Пароль должен содержать не менее 12 символов.' }, 400);
     const hash = await bcrypt.hash(password, 12);
+    const existing = await pool().query('SELECT id,role,active FROM users WHERE username=$1', [username]);
+    if (existing.rows[0]) {
+      if (existing.rows[0].active) return json({ error: 'Такой логин уже существует и активен.' }, 409);
+      const restored = await pool().query('UPDATE users SET password_hash=$1,role=$2,active=true WHERE id=$3 RETURNING id', [hash, role, existing.rows[0].id]);
+      return json({ ok: true, id: Number(restored.rows[0].id), restored: true }, 200);
+    }
     try {
       const result = await pool().query('INSERT INTO users(username,password_hash,role,active,created_at) VALUES($1,$2,$3,true,NOW()) RETURNING id', [username, hash, role]);
-      return json({ ok: true, id: Number(result.rows[0].id) }, 201);
+      return json({ ok: true, id: Number(result.rows[0].id), restored: false }, 201);
     } catch (error) {
       if (error.code === '23505') return json({ error: 'Такой логин уже существует.' }, 409);
       throw error;
